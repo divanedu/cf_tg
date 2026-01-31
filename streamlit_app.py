@@ -429,7 +429,14 @@ def run_hourly_cycle() -> None:
         return
 
     state = load_state()
-    state = fetch_updates(token, state)
+    try:
+        state = fetch_updates(token, state)
+    except requests.HTTPError as e:
+        if "409" in str(e):
+            st.error("Telegram 409 Conflict: другой процесс читает getUpdates. Останови локального бота.")
+        else:
+            st.error(f"Ошибка Telegram API: {e}")
+        return
 
     if not state.chat_ids:
         st.warning("Нет подписчиков. Пользователь должен нажать /start в боте.")
@@ -469,6 +476,34 @@ st.write("Часовой пояс: Asia/Almaty")
 if AUTO_RUN_ON_LOAD and not st.session_state.get("ran_once"):
     run_hourly_cycle()
     st.session_state["ran_once"] = True
+
+token = get_bot_token()
+state_preview = load_state()
+
+st.write(f"Подписчиков: {len(state_preview.chat_ids)}")
+if state_preview.last_sent_end_iso:
+    st.write(f"Последний час отправки: {state_preview.last_sent_end_iso}")
+
+col1, col2 = st.columns(2)
+with col1:
+    if st.button("Sync subscribers"):
+        try:
+            state_preview = fetch_updates(token, state_preview)
+            save_state(state_preview)
+            st.success(f"Синхронизировано. Подписчиков: {len(state_preview.chat_ids)}")
+        except requests.HTTPError as e:
+            st.error(f"Ошибка Telegram API: {e}")
+
+with col2:
+    if st.button("Reset webhook"):
+        if not token:
+            st.error("TG_BOT_TOKEN не задан.")
+        else:
+            try:
+                api_get(token, "deleteWebhook", {})
+                st.success("Webhook сброшен.")
+            except requests.HTTPError as e:
+                st.error(f"Ошибка Telegram API: {e}")
 
 if st.button("Run now"):
     run_hourly_cycle()
